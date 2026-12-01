@@ -4,15 +4,23 @@ import com.ucasoft.ktor.simpleCache.cacheOutput
 import com.wiersbitzki.luxtronik.services.*
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.request.uri
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
+import io.ktor.server.routing.RoutingContext
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
+import io.ktor.util.logging.KtorSimpleLogger
 import io.micrometer.prometheusmetrics.PrometheusMeterRegistry
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import org.koin.ktor.ext.inject
 import kotlin.time.Duration.Companion.seconds
+
+private val logger = KtorSimpleLogger("Endpoints")
 
 fun Application.configureEndpoints() {
     val prometheusMeterRegistry by inject<PrometheusMeterRegistry>()
@@ -24,20 +32,16 @@ fun Application.configureEndpoints() {
     routing {
         route("/metrics") {
             get {
-                try {
+                respondCatching {
                     call.respondText { prometheusMeterRegistry.scrape() }
-                } catch (_: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError)
                 }
             }
         }
         route("/leistungsaufnahme") {
             cacheOutput(10.seconds) {
                 get() {
-                    try {
+                    respondCatching {
                         call.respond(powerConsumptionService.data())
-                    } catch (_: Exception) {
-                        call.respond(HttpStatusCode.InternalServerError)
                     }
                 }
             }
@@ -45,10 +49,8 @@ fun Application.configureEndpoints() {
         route("/arbeitszahl") {
             cacheOutput(10.seconds) {
                 get() {
-                    try {
+                    respondCatching {
                         call.respond(coefficientOfPerformanceService.data())
-                    } catch (_: Exception) {
-                        call.respond(HttpStatusCode.InternalServerError)
                     }
                 }
             }
@@ -56,10 +58,8 @@ fun Application.configureEndpoints() {
         route("/temperaturen") {
             cacheOutput(10.seconds) {
                 get() {
-                    try {
+                    respondCatching {
                         call.respond(temperatureService.data())
-                    } catch (_: Exception) {
-                        call.respond(HttpStatusCode.InternalServerError)
                     }
                 }
             }
@@ -68,47 +68,56 @@ fun Application.configureEndpoints() {
             val function = "Extra Warmwasser"
             val register = 10071
             get("status") {
-                try {
+                respondCatching {
                     singleRegisterModbusService.read(function, register)
                         .let { call.respondText(it.toString()) }
-                } catch (_: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError)
                 }
             }
             post("an") {
-                try {
+                respondCatching {
                     singleRegisterModbusService.activate(function, register)
                     call.respond(HttpStatusCode.OK)
-                } catch (_: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError)
                 }
             }
             post("aus") {
-                try {
+                respondCatching {
                     singleRegisterModbusService.deactivate(function, register)
                     call.respond(HttpStatusCode.OK)
-                } catch (_: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError)
                 }
             }
         }
         route("/offsetHeizen") {
             get("status") {
-                try {
+                respondCatching {
                     heatingOffsetAdjustmentService.status()
                         .let { call.respondText(it.toString()) }
-                } catch (_: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError)
                 }
             }
             post("reset") {
-                try {
+                respondCatching {
                     heatingOffsetAdjustmentService.reset()
                     call.respond(HttpStatusCode.OK)
-                } catch (_: Exception) {
-                    call.respond(HttpStatusCode.InternalServerError)
                 }
             }
         }
+    }
+}
+
+/**
+ * Runs [block] and responds with 500 if it fails.
+ *
+ * - The exception is logged, so failures are traceable.
+ * - The status is set before responding, so `cacheOutput` does not cache the error response.
+ * - A cancellation of the call itself is propagated; other cancellations (e.g. a `withTimeout`
+ *   inside a service) are treated as errors.
+ */
+internal suspend fun RoutingContext.respondCatching(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: Exception) {
+        if (e is CancellationException) currentCoroutineContext().ensureActive()
+        logger.warn("Request {} {} failed", call.request.local.method.value, call.request.uri, e)
+        call.response.status(HttpStatusCode.InternalServerError)
+        call.respond(HttpStatusCode.InternalServerError)
     }
 }
