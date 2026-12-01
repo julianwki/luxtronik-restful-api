@@ -74,7 +74,7 @@ sensor reads colder than the actual weather by adjusting the heating curve offse
 | FR-10 | The job fetches the current temperature for the configured location and timezone from Open-Meteo. |
 | FR-11 | The forecast temperature is configurable: `temperature_2m`, `apparent_temperature` or `all` (average of both, default). It is rounded to 1 decimal. |
 | FR-12 | The job reads the heat pump's outside temperature from input register `10108` (value ÷ 10). |
-| FR-13 | Target offset = local − forecast, truncated toward zero to steps of 0.5 K. |
+| FR-13 | Target offset = local − forecast, truncated toward zero to steps of 0.5 K. If it is outside of `HEATING_OFFSET_MIN`..`HEATING_OFFSET_MAX` (default `-2.0`..`5.0` K, allowed `-20.0`–`0` and `0`–`20.0` K), it is implausible: the job logs a warning and resets heating mode and offset (see [ADR-0016](adr/0016-reset-implausible-heating-offsets.md)). |
 | FR-14 | If the target offset is `0`, heating mode (register `10000`) and offset (register `10002`) are reset to `0`. Otherwise, heating mode is set to `2` (offset) if needed, and the offset (× 10) is written only if it differs from the current value. |
 | FR-15 | Writing is disabled unless `HEATING_OFFSET_ADJUSTMENT=true`. When disabled, the job still calculates and logs the offset (dry run). |
 | FR-16 | `GET /offsetHeizen/status` returns the current offset in Kelvin as plain text. `POST /offsetHeizen/reset` resets mode and offset (only when writing is enabled). |
@@ -110,6 +110,8 @@ sensor reads colder than the actual weather by adjusting the heating curve offse
 | `TZ` | `Europe/Berlin` | Timezone for the forecast |
 | `HEATING_OFFSET_ADJUSTMENT` | `false` | Enable writing the heating offset |
 | `HEATING_OFFSET_TEMPERATURE` | `all` | Forecast temperature to use |
+| `HEATING_OFFSET_MIN` | `-2.0` | Smallest plausible offset in K (`-20.0`–`0`); smaller offsets reset the offset |
+| `HEATING_OFFSET_MAX` | `5.0` | Largest plausible offset in K (`0`–`20.0`); larger offsets reset the offset |
 | `LOG_LEVEL` | `info` | Root log level |
 
 ## 9. External dependencies and assumptions
@@ -126,7 +128,7 @@ sensor reads colder than the actual weather by adjusting the heating curve offse
 1. **No authentication.** Acceptable for the home network, but it must never be exposed publicly.
 2. **Firmware coupling.** A renamed menu entry or a changed value format breaks the related endpoint with `500`.
 3. **Fixed registers.** Modbus registers (`10000`, `10002`, `10071`, `10108`) are hard-coded and not configurable.
-4. **No offset limits.** The calculated offset is not clamped to a range. Should there be a maximum (e.g. ±5 K)?
+4. **Offset limits.** Resolved by [ADR-0016](adr/0016-reset-implausible-heating-offsets.md): offsets outside of `-2.0`..`5.0` K (configurable) reset the offset.
 5. **Random noise on current power.** The current power consumption has a random ±5 W added
    (see [ADR-0006](adr/0006-add-noise-to-current-power-consumption.md)). The reason is not documented in the code.
 6. **No retry** for failed forecast or Modbus calls. The next scheduled run is the retry.

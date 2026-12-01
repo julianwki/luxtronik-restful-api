@@ -76,7 +76,9 @@ in state `HEIZEN` everything is attributed to heating, in `WW` to hot water, oth
 2. Read the outside temperature measured by the heat pump (Modbus input register `10108`).
 3. Calculate the offset as `local − forecast`, truncated toward zero to 0.5 K steps (e.g. `1.3` → `1.0`,
    `−1.3` → `−1.0`).
-4. If the offset is `0`, reset heating mode and offset. Otherwise, set heating mode to *offset* (register `10000` =
+4. If the offset is outside of `HEATING_OFFSET_MIN`..`HEATING_OFFSET_MAX` (default `-2.0`..`5.0` K), treat it as
+   implausible (e.g. a faulty sensor or a bad forecast): log a warning and reset heating mode and offset.
+5. If the offset is `0`, reset heating mode and offset. Otherwise, set heating mode to *offset* (register `10000` =
    `2`) and write the offset to register `10002` if it changed.
 
 Which forecast temperature is used is configured with `HEATING_OFFSET_TEMPERATURE`:
@@ -106,6 +108,8 @@ variables:
 | `TZ`                         | `Europe/Berlin` | Timezone used for the weather forecast                     |
 | `HEATING_OFFSET_ADJUSTMENT`  | `false`         | Enable writing the heating offset to the heat pump         |
 | `HEATING_OFFSET_TEMPERATURE` | `all`           | Forecast temperature to use (see above)                    |
+| `HEATING_OFFSET_MIN`         | `-2.0`          | Smallest plausible heating offset in K (`-20.0`–`0`)       |
+| `HEATING_OFFSET_MAX`         | `5.0`           | Largest plausible heating offset in K (`0`–`20.0`)         |
 
 The server listens on port `8080`.
 

@@ -19,3 +19,5 @@ service:
     timezone: "$TZ:Europe/Berlin"
     active: "$HEATING_OFFSET_ADJUSTMENT:false"
     temperature: "$HEATING_OFFSET_TEMPERATURE:all"
+    minOffset: "$HEATING_OFFSET_MIN:-2.0"
+    maxOffset: "$HEATING_OFFSET_MAX:5.0"

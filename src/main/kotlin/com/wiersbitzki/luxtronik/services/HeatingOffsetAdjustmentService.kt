@@ -28,6 +28,9 @@ private const val MODUS_HEIZEN_OFFSET = 2
 private const val OFFSET_HEIZEN = "Offset Heizen"
 private const val OFFSET_HEIZEN_REGISTER = 10002
 
+/** Range of register 10002 (INT16, 0.1 K): the controller resets values outside of it to 0. */
+private val OFFSET_HEIZEN_REGISTER_LIMIT = BigDecimal("20.0")
+
 /**
  * Interprets a raw, unsigned 16-bit register value as two's complement (INT16).
  *
@@ -35,6 +38,19 @@ private const val OFFSET_HEIZEN_REGISTER = 10002
  * Offset Heizen (10002) are INT16, e.g. -5.0 °C is sent as 0xFFCE (65486) and must become -50.
  */
 internal fun Int.toSignedInt16(): Int = toShort().toInt()
+
+/** Calculates the heating offset as `local − forecast`, truncated toward zero to steps of 0.5 K. */
+internal fun calculateOffset(local: BigDecimal, forecast: BigDecimal): BigDecimal =
+    local.minus(forecast)
+        .multiply(BigDecimal.TWO)
+        .setScale(0, RoundingMode.DOWN)
+        .divide(BigDecimal.TWO)
+
+/**
+ * An offset outside of [range] is treated as implausible (e.g. a faulty sensor or a bad forecast).
+ * Uses `compareTo` semantics, so the scale of the values does not matter (`5.0` equals `5`).
+ */
+internal fun isPlausibleOffset(offset: BigDecimal, range: ClosedRange<BigDecimal>): Boolean = offset in range
 
 @Single
 class HeatingOffsetAdjustmentService(
@@ -47,14 +63,29 @@ class HeatingOffsetAdjustmentService(
         val timezone: String,
         val active: Boolean,
         val temperature: Temperature,
+        val minOffset: BigDecimal,
+        val maxOffset: BigDecimal,
     ) {
+        init {
+            require(minOffset.signum() != 1 && minOffset >= OFFSET_HEIZEN_REGISTER_LIMIT.negate()) {
+                "minOffset must be between -$OFFSET_HEIZEN_REGISTER_LIMIT and 0 K, but was $minOffset"
+            }
+            require(maxOffset.signum() != -1 && maxOffset <= OFFSET_HEIZEN_REGISTER_LIMIT) {
+                "maxOffset must be between 0 and $OFFSET_HEIZEN_REGISTER_LIMIT K, but was $maxOffset"
+            }
+        }
+
         constructor(config: ApplicationConfig) : this(
             longitude = config.property("service.heatingOffsetAdjustment.longitude").getString().toDouble(),
             latitude = config.property("service.heatingOffsetAdjustment.latitude").getString().toDouble(),
             timezone = config.property("service.heatingOffsetAdjustment.timezone").getString(),
             active = config.property("service.heatingOffsetAdjustment.active").getString().toBoolean(),
-            temperature = Temperature from config.property("service.heatingOffsetAdjustment.temperature").getString()
+            temperature = Temperature from config.property("service.heatingOffsetAdjustment.temperature").getString(),
+            minOffset = config.property("service.heatingOffsetAdjustment.minOffset").getString().toBigDecimal(),
+            maxOffset = config.property("service.heatingOffsetAdjustment.maxOffset").getString().toBigDecimal(),
         )
+
+        val offsetRange = minOffset..maxOffset
     }
 
     enum class Temperature(val value: String) {
@@ -97,26 +128,36 @@ class HeatingOffsetAdjustmentService(
     override suspend fun adjust() {
         val forecastTemperature = forecastTemperature()
         val localTemperature = aussentemperatur
-        val offsetHeizenSoll = localTemperature.minus(forecastTemperature).roundHalfDecimal()
+        val offsetHeizenSoll = calculateOffset(localTemperature, forecastTemperature)
         logger.info(
             "Forecast/Local {}°C/{}°C, calculated Offset is {}K",
             forecastTemperature.format(),
             localTemperature.format(),
             offsetHeizenSoll.format()
         )
-        if (config.active.not()) {
-            logger.warn("Adjustment deactivated, not writing values!")
+        if (isPlausibleOffset(offsetHeizenSoll, config.offsetRange).not()) {
+            logger.warn(
+                "Calculated Offset {}K is outside of the plausible range {}K..{}K, resetting $OFFSET_HEIZEN",
+                offsetHeizenSoll.format(),
+                config.minOffset.format(),
+                config.maxOffset.format()
+            )
+            reset()
             return
         }
-        if (offsetHeizenSoll == BigDecimal.ZERO) {
+        if (offsetHeizenSoll.compareTo(BigDecimal.ZERO) == 0) {
             reset()
+            return
+        }
+        if (config.active.not()) {
+            logger.warn("Adjustment deactivated, not writing values!")
             return
         }
         if (singleRegisterModbusService.read(MODUS_HEIZEN, MODUS_HEIZEN_REGISTER) != MODUS_HEIZEN_OFFSET) {
             singleRegisterModbusService.write(MODUS_HEIZEN, MODUS_HEIZEN_REGISTER, MODUS_HEIZEN_OFFSET)
         }
         val offsetHeizenIst = status()
-        if (offsetHeizenSoll != offsetHeizenIst) {
+        if (offsetHeizenSoll.compareTo(offsetHeizenIst) != 0) {
             singleRegisterModbusService.write(
                 OFFSET_HEIZEN, OFFSET_HEIZEN_REGISTER,
                 offsetHeizenSoll.multiply(BigDecimal.TEN).toInt()
@@ -154,10 +195,6 @@ class HeatingOffsetAdjustmentService(
         }
 
     private fun BigDecimal.format() = "%03.1f".format(this)
-    private fun BigDecimal.roundHalfDecimal() = this
-        .multiply(BigDecimal.TWO)
-        .setScale(0, RoundingMode.DOWN)
-        .divide(BigDecimal.TWO)
 
     @Serializable
     data class Forecast(

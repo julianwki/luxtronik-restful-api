@@ -1,6 +1,6 @@
 # 9. Adjust the heating offset based on a weather forecast
 
-- **Status:** Accepted
+- **Status:** Accepted. The missing limit is superseded by [ADR-0016](0016-reset-implausible-heating-offsets.md).
 - **Date:** 2026-10-20
 
 ## Context
@@ -26,5 +26,5 @@ cold or too warm (position, sun, wind), the heat pump heats too much or too litt
 - Depends on an external service. If Open-Meteo is not reachable, the run fails and the last offset stays in place
   until the next successful run.
 - Small differences (< 0.5 K) do not cause writes, which reduces writes to the controller.
-- The offset has no upper or lower limit.
+- The offset has no upper or lower limit (superseded by [ADR-0016](0016-reset-implausible-heating-offsets.md)).
 - The scheduler is in-process and has no persistence. Missed runs (e.g. during a restart) are not made up.
