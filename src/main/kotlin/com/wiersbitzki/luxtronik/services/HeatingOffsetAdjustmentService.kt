@@ -28,6 +28,14 @@ private const val MODUS_HEIZEN_OFFSET = 2
 private const val OFFSET_HEIZEN = "Offset Heizen"
 private const val OFFSET_HEIZEN_REGISTER = 10002
 
+/**
+ * Interprets a raw, unsigned 16-bit register value as two's complement (INT16).
+ *
+ * j2mod returns register values unsigned (0..65535), but Außentemperatur (10108) and
+ * Offset Heizen (10002) are INT16, e.g. -5.0 °C is sent as 0xFFCE (65486) and must become -50.
+ */
+internal fun Int.toSignedInt16(): Int = toShort().toInt()
+
 @Single
 class HeatingOffsetAdjustmentService(
     private val config: Config,
@@ -83,8 +91,7 @@ class HeatingOffsetAdjustmentService(
 
     private val aussentemperatur: BigDecimal
         get() = singleRegisterModbusService.readInput(AUSSENTEMPERATUR, AUSSENTEMPERATUR_REGISTER)
-            .toBigDecimal()
-            .divide(BigDecimal.TEN)
+            .toSignedInt16().toBigDecimal().divide(BigDecimal.TEN)
             .also { logger.debug("$AUSSENTEMPERATUR: {}°C,", it.format()) }
 
     override suspend fun adjust() {
@@ -121,7 +128,7 @@ class HeatingOffsetAdjustmentService(
     }
 
     override suspend fun status(): BigDecimal = singleRegisterModbusService.read(OFFSET_HEIZEN, OFFSET_HEIZEN_REGISTER)
-        .toBigDecimal().divide(BigDecimal.TEN)
+        .toSignedInt16().toBigDecimal().divide(BigDecimal.TEN)
         .also { logger.info("$OFFSET_HEIZEN is {}K", it.format()) }
 
     override suspend fun reset() {
@@ -151,7 +158,6 @@ class HeatingOffsetAdjustmentService(
         .multiply(BigDecimal.TWO)
         .setScale(0, RoundingMode.DOWN)
         .divide(BigDecimal.TWO)
-
 
     @Serializable
     data class Forecast(
