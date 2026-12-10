@@ -17,7 +17,7 @@ All data endpoints are cached for 10 seconds. On any error the server responds w
 |--------|---------------------------|--------------|-----------------------------------------------------------------------------|
 | `GET`  | `/leistungsaufnahme`      | JSON         | Power consumption: current (W) and total (kWh) for heating, hot water, sum  |
 | `GET`  | `/arbeitszahl`            | JSON         | Coefficient of performance: current and total for heating, hot water, sum   |
-| `GET`  | `/temperaturen`           | JSON         | Flow, return, hot gas, outside, hot water, solar temperatures (°C)          |
+| `GET`  | `/temperaturen`           | JSON         | Flow, return, hot gas, outside, hot water, solar (°C), heating offset (K)   |
 | `GET`  | `/warmwasserExtra/status` | `text/plain` | Status of the hot water boost (Modbus register `10071`, `1` = on, `0` = off) |
 | `POST` | `/warmwasserExtra/an`     | –            | Activate the hot water boost                                                |
 | `POST` | `/warmwasserExtra/aus`    | –            | Deactivate the hot water boost                                              |
@@ -55,6 +55,7 @@ Example requests can be found in [`requests.http`](requests.http) (IntelliJ HTTP
   "vorlauf": 32.1,
   "ruecklauf": 28.4,
   "ruecklaufSoll": 29.0,
+  "ruecklaufOffset": 1.5,
   "heissgas": 61.2,
   "aussentemperatur": 4.3,
   "mitteltemperatur": 5.1,
@@ -67,6 +68,9 @@ Example requests can be found in [`requests.http`](requests.http) (IntelliJ HTTP
 
 The current values are split between heating and hot water depending on the operating state (`Betriebszustand`):
 in state `HEIZEN` everything is attributed to heating, in `WW` to hot water, otherwise it is split evenly.
+
+`ruecklaufOffset` is the heating offset in Kelvin as shown in the *Smart Home Interface* menu, or `0` if heating mode
+is not *Offset*.
 
 ## Heating offset adjustment
 

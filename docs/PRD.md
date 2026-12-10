@@ -55,7 +55,7 @@ sensor reads colder than the actual weather by adjusting the heating curve offse
 | FR-1 | `GET /leistungsaufnahme` returns the current power consumption in watts (`aktuell`) and the total energy consumption in kWh (`gesamt`), each split into `heizung`, `warmwasser` and `gesamt`. |
 | FR-2 | The current power consumption is assigned according to the operating state: `HEIZEN` → all to heating, `WW` → all to hot water, any other state (e.g. `ABT` defrost) → split 50/50. |
 | FR-3 | `GET /arbeitszahl` returns the current COP (heat output ÷ power consumption) and the total COP (heat quantity ÷ energy consumption) for `heizung`, `warmwasser` and `gesamt`, rounded to 2 decimals. Division by zero returns `0.0`. |
-| FR-4 | `GET /temperaturen` returns flow, return, return target, hot gas, outside, mean, hot water actual/target, solar collector and solar storage temperatures in °C. |
+| FR-4 | `GET /temperaturen` returns flow, return, return target, hot gas, outside, mean, hot water actual/target, solar collector and solar storage temperatures in °C, and the active heating offset in K (`ruecklaufOffset`, `0` unless heating mode is *Offset*). |
 | FR-5 | Values are found by their German menu names in the controller's navigation tree (e.g. `Informationen › Energiemonitor › Leistungsaufnahme`), so that changing menu IDs between firmware versions do not break the service. |
 | FR-6 | Responses of FR-1, FR-3 and FR-4 are cached for 10 seconds. |
 
